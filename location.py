@@ -25,8 +25,8 @@ from telegram.ext import (
 
 # ========== SETTINGS ==========
 
-BOT_TOKEN = "9116043532:AAEFJ9XKzkiWTGFE8ohpE62HgI02j85Kqlg"
-GITHUB_TOKEN = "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"
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 
 GITHUB_OWNER = "hsain682"
 GITHUB_REPO = "hussein9"
@@ -67,14 +67,19 @@ def run_web():
     )
 
 
-# ==============================
-
+# ========== GITHUB API ==========
 
 def github_api(endpoint, method="GET", data=None):
+
+    if not GITHUB_TOKEN:
+        raise Exception(
+            "GITHUB_TOKEN غير موجود في Render Environment."
+        )
+
     url = "https://api.github.com" + endpoint
 
     headers = {
-        "Authorization": "Bearer " + GITHUB_TOKEN,
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "HUSSEIN9-HOST-BOT",
@@ -99,13 +104,25 @@ def github_api(endpoint, method="GET", data=None):
             return json.loads(raw) if raw else {}
 
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")
+        detail = error.read().decode(
+            "utf-8",
+            errors="replace"
+        )
+
         raise Exception(
-            f"GitHub HTTP {error.code}: {detail[:700]}"
+            f"GitHub HTTP {error.code}: {detail[:500]}"
+        )
+
+    except urllib.error.URLError as error:
+        raise Exception(
+            f"تعذر الاتصال بـ GitHub: {error.reason}"
         )
 
 
+# ========== ZIP SECURITY ==========
+
 def safe_zip_files(zip_path):
+
     files = {}
     total_size = 0
 
@@ -115,12 +132,16 @@ def safe_zip_files(zip_path):
     }
 
     with zipfile.ZipFile(zip_path, "r") as archive:
+
         entries = archive.infolist()
 
         if len(entries) > MAX_FILES:
-            raise Exception("الملف يحتوي على ملفات كثيرة جداً.")
+            raise Exception(
+                "الملف يحتوي على ملفات كثيرة جداً."
+            )
 
         for item in entries:
+
             if item.is_dir():
                 continue
 
@@ -128,7 +149,9 @@ def safe_zip_files(zip_path):
             path = PurePosixPath(name)
 
             if path.is_absolute() or ".." in path.parts:
-                raise Exception("مسار غير آمن داخل ZIP.")
+                raise Exception(
+                    "مسار غير آمن داخل ZIP."
+                )
 
             if not path.parts:
                 continue
@@ -139,7 +162,9 @@ def safe_zip_files(zip_path):
                 )
 
             if item.file_size > MAX_TOTAL_SIZE:
-                raise Exception("حجم ملف داخلي كبير جداً.")
+                raise Exception(
+                    "حجم ملف داخلي كبير جداً."
+                )
 
             total_size += item.file_size
 
@@ -152,18 +177,27 @@ def safe_zip_files(zip_path):
             clean_name = str(path)
 
             if clean_name in files:
-                raise Exception("يوجد ملف مكرر بالاسم نفسه.")
+                raise Exception(
+                    "يوجد ملف مكرر بالاسم نفسه."
+                )
 
             files[clean_name] = content
 
     names = list(files.keys())
-    first_parts = {name.split("/")[0] for name in names}
+
+    first_parts = {
+        name.split("/")[0]
+        for name in names
+    }
 
     if len(first_parts) == 1:
+
         root = next(iter(first_parts))
 
         if all("/" in name for name in names):
+
             prefix = root + "/"
+
             files = {
                 name[len(prefix):]: content
                 for name, content in files.items()
@@ -171,7 +205,8 @@ def safe_zip_files(zip_path):
             }
 
     if "index.html" not in {
-        name.lower(): name for name in files
+        name.lower(): name
+        for name in files
     }:
         raise Exception(
             "لم أجد index.html في المجلد الرئيسي للموقع."
@@ -180,11 +215,17 @@ def safe_zip_files(zip_path):
     return files
 
 
+# ========== PUBLISH WEBSITE ==========
+
 def publish_to_github(files, user_id):
+
     project = "site-" + str(int(time.time()))
     folder = f"sites/{user_id}/{project}"
 
-    base = f"/repos/{GITHUB_OWNER}/{GITHUB_REPO}"
+    base = (
+        f"/repos/{GITHUB_OWNER}/"
+        f"{GITHUB_REPO}"
+    )
 
     ref = github_api(
         base + f"/git/ref/heads/{GITHUB_BRANCH}"
@@ -197,9 +238,11 @@ def publish_to_github(files, user_id):
     )
 
     base_tree = parent["tree"]["sha"]
+
     tree_entries = []
 
     for filename, content in files.items():
+
         blob = github_api(
             base + "/git/blobs",
             "POST",
@@ -231,7 +274,9 @@ def publish_to_github(files, user_id):
         base + "/git/commits",
         "POST",
         {
-            "message": f"Publish website for user {user_id}",
+            "message": (
+                f"Publish website for user {user_id}"
+            ),
             "tree": new_tree["sha"],
             "parents": [parent_sha],
         },
@@ -251,8 +296,12 @@ def publish_to_github(files, user_id):
 
 # ========== TELEGRAM COMMANDS ==========
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = (
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    message = (
         "🚀 أهلاً بك في HUSSEIN9 HOST\n\n"
         "📦 أرسل ملف ZIP يحتوي على موقعك.\n"
         "يجب أن يحتوي على index.html في المجلد الرئيسي.\n\n"
@@ -260,10 +309,14 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"👨‍💻 المطور: {DEVELOPER}"
     )
 
-    await update.message.reply_text(text)
+    await update.message.reply_text(message)
 
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def help_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     await update.message.reply_text(
         "📦 طريقة الاستخدام:\n\n"
         "1- جهّز موقعك بصيغة ZIP.\n"
@@ -274,7 +327,11 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-async def myid(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def myid(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     await update.message.reply_text(
         f"🆔 رقم حسابك: {update.effective_user.id}"
     )
@@ -282,15 +339,29 @@ async def myid(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ========== ZIP UPLOAD ==========
 
-async def receive_zip(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def receive_zip(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     document = update.message.document
 
-    if not document.file_name or not document.file_name.lower().endswith(".zip"):
-        await update.message.reply_text("❌ أرسل ملف ZIP فقط.")
+    if (
+        not document.file_name
+        or not document.file_name.lower().endswith(".zip")
+    ):
+        await update.message.reply_text(
+            "❌ أرسل ملف ZIP فقط."
+        )
         return
 
-    if document.file_size and document.file_size > MAX_ZIP_SIZE:
-        await update.message.reply_text("❌ حجم ZIP أكبر من 15MB.")
+    if (
+        document.file_size
+        and document.file_size > MAX_ZIP_SIZE
+    ):
+        await update.message.reply_text(
+            "❌ حجم ZIP أكبر من 15MB."
+        )
         return
 
     status = await update.message.reply_text(
@@ -298,11 +369,19 @@ async def receive_zip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     try:
+
         with tempfile.TemporaryDirectory() as temp:
-            zip_path = os.path.join(temp, "project.zip")
+
+            zip_path = os.path.join(
+                temp,
+                "project.zip"
+            )
 
             tg_file = await document.get_file()
-            await tg_file.download_to_drive(zip_path)
+
+            await tg_file.download_to_drive(
+                zip_path
+            )
 
             files = await asyncio.to_thread(
                 safe_zip_files,
@@ -328,7 +407,11 @@ async def receive_zip(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
     except Exception as error:
-        print("UPLOAD ERROR:", repr(error))
+
+        print(
+            "UPLOAD ERROR:",
+            repr(error)
+        )
 
         await status.edit_text(
             "❌ لم يكتمل النشر.\n\n"
@@ -338,36 +421,57 @@ async def receive_zip(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ========== ERROR HANDLER ==========
 
-async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
-    print("BOT ERROR:", repr(context.error))
+async def error_handler(
+    update: object,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    print(
+        "BOT ERROR:",
+        repr(context.error)
+    )
 
 
 # ========== MAIN ==========
 
-
 def main():
-    if not BOT_TOKEN or not GITHUB_TOKEN:
-        print("ERROR: BOT_TOKEN or GITHUB_TOKEN is missing.")
+
+    if not BOT_TOKEN:
+        print("ERROR: BOT_TOKEN is missing.")
         return
 
-    # تجهيز Event Loop قبل تشغيل Telegram
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
+    if not GITHUB_TOKEN:
+        print("ERROR: GITHUB_TOKEN is missing.")
+        return
 
-    # تشغيل خادم الويب
     threading.Thread(
         target=run_web,
         daemon=True
     ).start()
 
-    app = Application.builder().token(BOT_TOKEN).build()
-
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CommandHandler("myid", myid))
+    app = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .build()
+    )
 
     app.add_handler(
-        MessageHandler(filters.Document.ALL, receive_zip)
+        CommandHandler("start", start)
+    )
+
+    app.add_handler(
+        CommandHandler("help", help_command)
+    )
+
+    app.add_handler(
+        CommandHandler("myid", myid)
+    )
+
+    app.add_handler(
+        MessageHandler(
+            filters.Document.ALL,
+            receive_zip
+        )
     )
 
     app.add_error_handler(error_handler)
@@ -375,5 +479,7 @@ def main():
     print("HUSSEIN9 HOST is running...")
 
     app.run_polling()
+
+
 if __name__ == "__main__":
     main()
